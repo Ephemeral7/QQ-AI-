@@ -8,3 +8,4 @@ user_memories.json
 pending_reminders.json
 story_progress.json
 schedule.json
+.claude/

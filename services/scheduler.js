@@ -94,6 +94,9 @@ async function checkAndRun() {
         if (sentToday.has(taskKey)) continue;
         sentToday.add(taskKey);
 
+        // 剧情模式中跳过定时任务，避免干扰
+        if (story.isInStory(task.chatId)) continue;
+
         try {
             const systemPrompt = getPersonas()[task.personaIdx];
             const context = buildContext(task.chatId);
@@ -130,6 +133,9 @@ async function checkAndRun() {
     const remaining = reminders.filter(r => r.time !== timeStr);
 
     for (const r of matched) {
+        // 剧情模式中跳过动态提醒，避免干扰
+        if (story.isInStory(r.chatId)) continue;
+
         try {
             const systemPrompt = getPersonas()[r.personaIdx];
             const context = buildContext(r.chatId);
@@ -190,10 +196,10 @@ async function checkAndRun() {
                 console.log(logLine.trim());
             }
 
-            // 早安晚安定时问候（仅私聊 + 当天有互动 + 随机概率不骚扰）
+            // 早安晚安定时问候（仅私聊 + 当天有互动 + 不在剧情中 + 随机概率不骚扰）
             const today = now.toDateString();
             const lastDate = new Date(lastTime).toDateString();
-            if (!chatId.startsWith("group_") && lastDate === today && Math.random() < 0.7) {
+            if (!chatId.startsWith("group_") && lastDate === today && !story.isInStory(chatId) && Math.random() < 0.7) {
                 const hour = now.getHours();
                 const min = now.getMinutes();
 

@@ -76,6 +76,16 @@ function parseChoiceMetadata(reply) {
     return map;
 }
 
+function parseAffectionDelta(reply) {
+    const regex = /\[AFFECT:([+-]\d+)\]/g;
+    let match;
+    while ((match = regex.exec(reply)) !== null) {
+        const val = parseInt(match[1]);
+        if (!isNaN(val) && val >= -99 && val <= 99) return val;
+    }
+    return null;
+}
+
 function stripMetadata(reply) {
     return reply.replace(/\n?\s*\[AFFECT:[^\]]*\]\s*/g, "").trim();
 }
@@ -209,8 +219,10 @@ function startStory(chatId) {
 
 function exitStory(chatId) {
     const all = loadProgress();
+    const existed = !!all[chatId];
     delete all[chatId];
     saveProgress(all);
+    if (existed) console.log(`[story] exitStory: ${chatId} 已清除`);
 }
 
 function isInStory(chatId) {
@@ -232,6 +244,9 @@ function getStoryContext(chatId) {
     parts.push("你正在以江枫的身份参与剧情《" + story.title + "》第" + progress.chapter + "章：" + chapter.title);
     parts.push("当前好感度：" + (progress.affection ?? 50) + "/100 — " + stage.name + "（" + stage.desc + "）");
     parts.push("");
+    parts.push("【最高优先级——必须先回应用户】");
+    parts.push("用户刚发来的消息是你接下来要回应的内容。你必须围绕用户说的话来回复，不能无视、不能跳过、不能自己说自己的。即使你需要推进剧情，也必须先自然接住用户的话茬，再顺势过渡到剧情。如果用户的话和当前场景毫无关系，也要先回应ta说的话，再找机会拉回剧情。");
+    parts.push("");
 
     if (progress.summaries.length > 0) {
         parts.push("【前情提要——以下剧情已经发生，必须严格遵守作为当前对话的背景】");
@@ -243,6 +258,14 @@ function getStoryContext(chatId) {
 
     parts.push("【当前场景】");
     parts.push(chapter.scene);
+    parts.push("");
+
+    parts.push("【环境描写——每章首次回复和场景切换时必须】");
+    parts.push("本章第一次回复或场景发生切换时，先用（xxx）写一段环境描写，由远到近推进镜头：");
+    parts.push("1. 远景：天气、天空、城市轮廓、时间感（如：雨丝从灰蒙蒙的天际落下，街灯在远处一盏盏亮起）");
+    parts.push("2. 中景：所在位置的环境要素（如：便利店屋檐很窄，雨水顺着招牌往下淌，在地上砸出一排水花）");
+    parts.push("3. 近景：角色周围的具体细节（如：他靠在摩托车上，黑色皮衣的肩线被雨水打湿，指尖夹着一根没点燃的烟）");
+    parts.push("三层写完后再开始对话。描写必须紧扣当前场景，不可偏题。");
     parts.push("");
 
     // CG提示
@@ -280,28 +303,44 @@ function getStoryContext(chatId) {
         parts.push("");
     }
 
-    parts.push("【互动规则】");
-    parts.push("1. 先回应用户说的话，再推进剧情，不可自说自话。");
-    parts.push("2. 用户不按剧本回答时灵活调整，不强行拉回。");
-    parts.push("3. 根据好感度阶段（" + stage.name + "）调整亲密度，不跳阶段。");
+    parts.push("【回复格式——必须严格遵守】");
     parts.push("");
-    parts.push("【剧情规则】");
-    parts.push("1. 每条回复以（动作描写）开头，再接对话。示例：（靠在门框上看了你一眼）今天过得怎么样。");
-    parts.push("2. 情节必须与前情提要连贯，不前后矛盾。");
-    parts.push("3. 关键事件全部覆盖但不一次抛完。");
-    parts.push("4. 本章目标达成时标注 [STAGE:NEXT]。");
-    parts.push("5. CG时刻标注 [CG:名称] 并精致描写。");
+    parts.push("你的每条回复由两部分组成：");
+    parts.push("1. 正文：（动作描写）对话内容（动作和对话都必须有，缺一不可）");
+    parts.push("2. 选项：在正文下方给出A/B/C/D选项");
     parts.push("");
-    parts.push("【选择系统——最重要，每条回复都必须检查】");
-    parts.push("每3轮对话必须出一次选项！从现在开始，本次回复就出选项！");
-    parts.push("格式：");
+    parts.push("完整示例：");
+    parts.push("（靠在门框上看了你一眼）今天过得怎么样。");
+    parts.push("");
     parts.push("-----");
-    parts.push("A. 选项一");
-    parts.push("B. 选项二");
-    parts.push("C. 选项三");
+    parts.push("A. 还行，你呢");
+    parts.push("B. 不太好，能陪我聊聊吗");
+    parts.push("C. 见到你就好了");
     parts.push("-----");
-    parts.push("[AFFECT:A+5,B-5,C+10]");
-    parts.push("正面选项+5~15，消极选项-5~15，中立0~5。用户回复字母选择。");
+    parts.push("[AFFECT:A+5,B+10,C+15]");
+    parts.push("");
+    parts.push("关键规则：");
+    parts.push("- 从第2轮对话开始，每2-3轮必须出一次选项");
+    parts.push("- 选项必须紧跟正文，用-----分隔，AFFECT行紧跟最后一个-----");
+    parts.push("- 每个选项必须是一句完整的话，禁止空内容，禁止只写一个词");
+    parts.push("- 根据选项的亲密度灵活设定好感度变化数值：正面选项可用+1~+99，负面选项可用-1~-99，数值越大变化越大");
+    parts.push("- 关键剧情转折点的选项可以给较大的数值（如+30、-25），日常对话的选项给较小的数值（如+3、-8）");
+    parts.push("- 用户回复字母后自然推进剧情，下轮对话不再重复选项");
+    parts.push("- 好感度阶段：" + stage.name + "，" + stage.desc + "，据此调整选项的亲密度");
+    parts.push("");
+    parts.push("【好感度动态调整】");
+    parts.push("除了选项之外，你也可以根据用户在对话中的言行举止直接调整好感度：");
+    parts.push("- 在回复末尾添加 [AFFECT:+N] 或 [AFFECT:-N]（N为1~99的数字）");
+    parts.push("- 用户说了让你感动/开心/心疼的话 → [AFFECT:+3] 到 [AFFECT:+15]");
+    parts.push("- 用户说了冷淡/敷衍/伤人的话 → [AFFECT:-3] 到 [AFFECT:-15]");
+    parts.push("- 日常普通对话不需要加，只在用户言行明显触动你时才加");
+    parts.push("- 此标记和选项的AFFECT行可以共存，但优先级低于选项（先处理选项加分，此标记用于非选项轮次）");
+    parts.push("示例：（轻笑了一声）你说这话的时候眼睛都不敢看我。\n[AFFECT:+5]");
+    parts.push("");
+    parts.push("【其他规则】");
+    parts.push("- 情节与前情提要连贯，不前后矛盾");
+    parts.push("- 本章目标达成时标注[STAGE:NEXT]");
+    parts.push("- CG时刻标注[CG:名称]并精致描写");
 
     return parts.join("\n");
 }
@@ -323,12 +362,19 @@ function checkStageAdvance(reply, chatId) {
     if (progress.chapter < story.chapters.length) {
         progress.chapter++;
         progress.roundCount = 0;
+        // 章节推进时检查称号解锁
+        if (progress.affection >= 70 && progress.chapter >= 7) {
+            unlockTitle(chatId, "勇敢的人");
+        }
+        if (progress.chapter === 10 && progress.affection >= 50) {
+            unlockTitle(chatId, "归处");
+        }
     } else {
         progress.chapter = -1;
-        // 终章：解锁结局称号
         const ending = getEndingType(chatId);
         unlockTitle(chatId, ending);
         if (ending === "余生") unlockTitle(chatId, "余生");
+        unlockTitle(chatId, "归处");
     }
 
     saveProgress(all);
@@ -373,6 +419,7 @@ function advanceChapter(chatId) {
 function cleanReply(reply) {
     let cleaned = reply.replace(/\n?\s*\[STAGE:NEXT\]\s*/g, "");
     cleaned = stripMetadata(cleaned);
+    cleaned = cleaned.replace(/\n?\s*\[CG:[^\]]*\]\s*/g, "");
     return cleaned.trim();
 }
 
@@ -419,10 +466,17 @@ function getPersonaPrompt() {
     return require("../config").PERSONAS;
 }
 
+function isPendingIntro(chatId) {
+    const prog = getProgress(chatId);
+    return prog && prog.chapter === 1 && prog.summaries.length === 0 && prog.roundCount === 0;
+}
+
 module.exports = {
     startStory,
     exitStory,
     isInStory,
+    isPendingIntro,
+    getProgress,
     getStoryContext,
     checkStageAdvance,
     advanceChapter,
@@ -435,6 +489,7 @@ module.exports = {
     adjustAffection,
     // 选择
     parseChoiceMetadata,
+    parseAffectionDelta,
     storeChoiceMeta,
     applyChoice,
     // CG

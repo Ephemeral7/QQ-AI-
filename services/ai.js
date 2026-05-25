@@ -13,7 +13,7 @@ async function chat(history, systemPrompt) {
             {
                 model: config.MODEL,
                 messages,
-                max_tokens: 400,
+                max_tokens: 600,
                 thinking: { type: "disabled" }
             },
             {

@@ -1,0 +1,1491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>自由之外 · AI Chat</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+/* ============ CSS Design System ============ */
+:root{
+  /* Background */
+  --bg:#F2F2F7;
+  --bg-chat:linear-gradient(165deg,#E8E9EE 0%,#E0E3EB 20%,#DDE0E8 40%,#E2E5ED 60%,#EAEDF3 80%,#EDEFF4 100%);
+  --bg-glass:rgba(255,255,255,0.68);
+  --bg-glass-strong:rgba(255,255,255,0.78);
+
+  /* Glass morphism */
+  --glass-blur:blur(24px) saturate(180%);
+  --glass-blur-light:blur(16px) saturate(160%);
+  --glass-shadow:0 4px 24px rgba(0,0,0,0.06), 0 1px 4px rgba(0,0,0,0.04);
+  --glass-highlight:inset 0 1px 0 rgba(255,255,255,0.6);
+  --glass-border:0.5px solid rgba(0,0,0,0.08);
+  --glass-glow:0 0 0 1px rgba(255,255,255,0.5) inset;
+
+  /* Colors */
+  --accent:#007AFF;
+  --accent-glow:rgba(0,122,255,0.12);
+  --accent-soft:rgba(0,122,255,0.06);
+  --bubble-ai:#E9E9EB;
+  --bubble-user:#007AFF;
+  --text-primary:#1C1C1E;
+  --text-secondary:#8E8E93;
+  --text-tertiary:#C7C7CC;
+  --danger:#FF3B30;
+  --success:#34C759;
+  --warning:#FF9500;
+  --pink:#FF375F;
+
+  /* Typography */
+  --text-xs:11px;
+  --text-sm:13px;
+  --text-base:16px;
+  --text-lg:18px;
+  --text-xl:22px;
+  --weight-normal:400;
+  --weight-medium:510;
+  --weight-semibold:590;
+
+  /* Radius */
+  --radius-xs:6px;
+  --radius-sm:10px;
+  --radius-md:14px;
+  --radius-lg:18px;
+  --radius-xl:22px;
+  --radius-full:9999px;
+
+  /* Layout */
+  --sidebar-w:76px;
+  --debug-w:320px;
+  --header-h:52px;
+  --input-h:60px;
+
+  /* Animation */
+  --ease-spring:cubic-bezier(0.22,0.61,0.36,1);
+  --ease-bounce:cubic-bezier(0.34,1.56,0.64,1);
+  --ease-smooth:cubic-bezier(0.4,0,0.2,1);
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  background:
+    /* 顶层磨砂纹理 */
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E"),
+    /* 底层柔和渐变 */
+    linear-gradient(165deg,#DDE0E8 0%,#E4E7EE 25%,#EAEDF3 50%,#E8EBF1 75%,#DFE2EA 100%);
+  color:var(--text-primary);
+  height:100vh;overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+
+/* ============ Layout ============ */
+#app{display:flex;height:100vh}
+
+/* ============ Sidebar ============ */
+.sidebar{
+  width:var(--sidebar-w);min-width:var(--sidebar-w);
+  background:var(--bg-glass-strong);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  border-right:var(--glass-border);
+  box-shadow:var(--glass-shadow),var(--glass-highlight);
+  display:flex;flex-direction:column;align-items:center;
+  padding:16px 0 12px;gap:4px;z-index:10;
+}
+.persona-avatar{
+  width:48px;height:48px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:22px;cursor:pointer;
+  transition:all .25s var(--ease-spring);
+  position:relative;
+  border:2px solid transparent;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;
+}
+.persona-avatar .gradient{
+  position:absolute;inset:2px;border-radius:50%;
+  opacity:0;transition:opacity .3s;
+  z-index:-1;
+}
+.persona-avatar:hover{transform:scale(1.08)}
+.persona-avatar:active{transform:scale(0.94)}
+
+.persona-avatar .name{
+  position:absolute;left:60px;top:50%;transform:translateY(-50%);
+  background:var(--bg-glass);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  padding:5px 14px;border-radius:var(--radius-sm);font-size:var(--text-sm);
+  font-weight:var(--weight-medium);white-space:nowrap;
+  opacity:0;pointer-events:none;
+  transition:opacity .25s,transform .25s var(--ease-spring);
+  box-shadow:var(--glass-shadow);border:var(--glass-border);
+  transform:translateY(-50%) translateX(-4px);
+}
+.persona-avatar:hover .name{opacity:1;transform:translateY(-50%) translateX(0)}
+
+/* Active persona */
+.persona-avatar.active{
+  border-color:var(--accent);
+  box-shadow:0 0 0 4px var(--accent-glow);
+  animation:activePulse 2s ease-in-out infinite;
+}
+.persona-avatar.active .gradient{opacity:1}
+@keyframes activePulse{
+  0%,100%{box-shadow:0 0 0 4px var(--accent-glow)}
+  50%{box-shadow:0 0 0 8px rgba(0,122,255,0.04)}
+}
+
+.user-avatar-btn{
+  width:44px;height:44px;border-radius:50%;
+  cursor:pointer;overflow:hidden;
+  transition:all .25s var(--ease-spring);
+  border:2px solid transparent;
+  flex-shrink:0;
+}
+.user-avatar-btn:hover{transform:scale(1.08);border-color:var(--accent)}
+.user-avatar-btn:active{transform:scale(0.94)}
+.user-avatar-btn svg{width:100%;height:100%;display:block}
+
+.sidebar-divider{width:32px;height:1px;background:rgba(0,0,0,0.1);margin:4px 0}
+
+.sidebar-btn{
+  width:42px;height:42px;border-radius:var(--radius-md);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;cursor:pointer;border:none;background:transparent;
+  color:var(--text-secondary);transition:all .2s var(--ease-spring);
+  position:relative;-webkit-tap-highlight-color:transparent;
+}
+.sidebar-btn:hover{background:rgba(0,0,0,0.04);color:var(--text-primary);transform:scale(1.06)}
+.sidebar-btn:active{transform:scale(0.94)}
+.sidebar-btn.active{background:var(--accent-soft);color:var(--accent)}
+.sidebar-btn.dot::after{
+  content:"";position:absolute;top:6px;right:6px;
+  width:7px;height:7px;background:var(--danger);
+  border-radius:50%;border:1.5px solid var(--bg-glass-strong);
+  animation:dotBlink 1.5s ease-in-out infinite;
+}
+@keyframes dotBlink{0%,100%{opacity:1}50%{opacity:0.4}}
+
+.sidebar-btn .btn-label{
+  position:absolute;left:52px;top:50%;transform:translateY(-50%);
+  background:var(--bg-glass);backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  padding:4px 12px;border-radius:var(--radius-xs);font-size:var(--text-xs);
+  font-weight:var(--weight-medium);white-space:nowrap;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s;
+  box-shadow:var(--glass-shadow);border:var(--glass-border);
+}
+.sidebar-btn:hover .btn-label{opacity:1}
+
+/* ============ Chat Area ============ */
+.chat-area{
+  flex:1;display:flex;flex-direction:column;
+  min-width:0;
+  background:
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E"),
+    linear-gradient(170deg,#D8DDE7 0%,#E0E5ED 30%,#E8ECF2 60%,#E3E7EF 100%);
+  position:relative;
+}
+
+/* 磨砂光晕装饰 */
+.chat-area::before{
+  content:"";position:absolute;pointer-events:none;z-index:0;
+  top:-80px;right:-120px;width:300px;height:300px;
+  background:radial-gradient(circle,rgba(0,122,255,0.06) 0%,transparent 70%);
+  border-radius:50%;
+}
+.chat-area::after{
+  content:"";position:absolute;pointer-events:none;z-index:0;
+  bottom:-60px;left:-100px;width:260px;height:260px;
+  background:radial-gradient(circle,rgba(255,55,95,0.04) 0%,transparent 70%);
+  border-radius:50%;
+}
+
+/* Header */
+.chat-header{
+  height:var(--header-h);min-height:var(--header-h);
+  padding-top:var(--safe-top);
+  background:var(--bg-glass);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  border-bottom:var(--glass-border);
+  box-shadow:var(--glass-shadow),var(--glass-highlight);
+  display:flex;align-items:center;padding:0 18px;gap:10px;
+  z-index:5;
+}
+.chat-header .persona-title{
+  font-size:var(--text-lg);font-weight:var(--weight-semibold);
+  letter-spacing:-0.01em;flex:1;
+}
+.chat-header .conn-dot{
+  width:8px;height:8px;border-radius:50%;flex-shrink:0;
+  background:var(--success);
+  transition:background .3s;
+}
+.chat-header .conn-dot.disconnected{background:var(--danger)}
+.chat-header .conn-dot.reconnecting{background:var(--warning);animation:dotBlink 1s ease-in-out infinite}
+
+/* Affection bar */
+.affection-bar{
+  display:flex;align-items:center;gap:6px;font-size:var(--text-xs);color:var(--text-secondary);
+}
+.affection-bar .val{font-weight:var(--weight-semibold);color:var(--text-primary);min-width:30px;text-align:right}
+.affection-bar .track{
+  width:100px;height:4px;background:rgba(0,0,0,0.08);border-radius:2px;overflow:hidden;
+}
+.affection-bar .track .fill{
+  height:100%;border-radius:2px;
+  background:linear-gradient(90deg,var(--warning),#FFCC00,var(--success));
+  transition:width .6s var(--ease-bounce);
+}
+.affection-bar .fill.threshold{box-shadow:0 0 8px currentColor}
+.affection-bar .stage-name{font-weight:var(--weight-medium);color:var(--text-primary);white-space:nowrap}
+
+/* Command menu button */
+.cmd-btn{
+  width:32px;height:32px;border-radius:var(--radius-sm);border:none;
+  background:transparent;color:var(--text-secondary);
+  font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  transition:all .2s var(--ease-spring);flex-shrink:0;
+}
+.cmd-btn:hover{background:rgba(0,0,0,0.04);color:var(--text-primary)}
+.cmd-btn:active{transform:scale(0.94)}
+.cmd-menu{
+  position:absolute;top:calc(var(--header-h) - 2px);right:12px;
+  background:var(--bg-glass-strong);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  border:var(--glass-border);border-radius:var(--radius-md);
+  box-shadow:var(--glass-shadow),var(--glass-glow);
+  padding:6px;z-index:30;min-width:140px;
+  animation:menuIn .2s var(--ease-spring);
+  display:flex;flex-direction:column;gap:2px;
+}
+@keyframes menuIn{from{opacity:0;transform:translateY(-6px) scale(0.95)}to{opacity:1;transform:translateY(0) scale(1)}}
+.cmd-menu .menu-item{
+  padding:9px 14px;border-radius:var(--radius-sm);font-size:var(--text-sm);
+  font-weight:var(--weight-medium);cursor:pointer;
+  border:none;background:transparent;color:var(--text-primary);
+  text-align:left;transition:background .15s;
+  white-space:nowrap;
+}
+.cmd-menu .menu-item:hover{background:var(--accent-soft);color:var(--accent)}
+.cmd-menu .menu-item:active{transform:scale(0.97)}
+.cmd-menu .menu-divider{height:1px;background:rgba(0,0,0,0.06);margin:3px 6px}
+
+/* ============ Messages ============ */
+.message-list{
+  flex:1;overflow-y:auto;padding:16px 20px;
+  display:flex;flex-direction:column;gap:8px;
+  scroll-behavior:smooth;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  position:relative;z-index:1;
+}
+.message-list::-webkit-scrollbar{width:4px}
+.message-list::-webkit-scrollbar-thumb{background:rgba(0,0,0,0.12);border-radius:2px}
+
+/* AI Bubble */
+.msg-row{display:flex;align-items:flex-end;gap:6px}
+.msg-row.ai{justify-content:flex-start}
+.msg-row.user{justify-content:flex-end}
+.bubble{
+  max-width:75%;padding:10px 15px;font-size:var(--text-base);line-height:1.48;
+  word-break:break-word;position:relative;
+  animation:bubbleIn .35s var(--ease-spring);
+}
+.bubble.ai{
+  background:rgba(233,233,235,0.88);color:var(--text-primary);
+  border-radius:var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-xs);
+  box-shadow:0 1px 3px rgba(0,0,0,0.06),0 0 0 0.5px rgba(0,0,0,0.04);
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
+}
+.bubble.user{
+  background:var(--bubble-user);color:#fff;
+  border-radius:var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
+  box-shadow:0 2px 8px rgba(0,122,255,0.25);
+}
+.bubble.user.sending{opacity:0.6}
+
+/* Narration */
+.narration{
+  text-align:center;font-size:var(--text-sm);color:var(--text-secondary);
+  font-style:italic;line-height:1.65;padding:6px 40px;
+  animation:narFade .9s ease-out;
+  opacity:0.85;letter-spacing:0.02em;
+}
+
+/* ============ Choice Card ============ */
+.choice-card{
+  display:flex;flex-direction:column;gap:7px;
+  max-width:380px;margin:8px auto;
+  background:var(--bg-glass);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  border:var(--glass-border);border-radius:var(--radius-lg);
+  padding:12px;box-shadow:var(--glass-shadow),var(--glass-glow);
+  animation:cardIn .45s var(--ease-spring);
+  transition:opacity .25s,transform .25s var(--ease-spring);
+}
+.choice-card.leaving{opacity:0;transform:scale(0.92) translateY(6px);pointer-events:none}
+.choice-card .choice-hint{
+  text-align:center;font-size:var(--text-xs);color:var(--text-tertiary);
+  margin-bottom:2px;letter-spacing:3px;text-transform:uppercase;
+}
+.choice-card .choice-option{
+  padding:11px 15px;border-radius:var(--radius-sm);font-size:var(--text-sm);
+  cursor:pointer;border:0.5px solid rgba(0,122,255,0.15);
+  background:rgba(255,255,255,0.55);
+  transition:all .2s var(--ease-spring);text-align:center;
+  user-select:none;-webkit-tap-highlight-color:transparent;
+}
+.choice-card .choice-option:hover{
+  background:rgba(0,122,255,0.06);
+  border-color:rgba(0,122,255,0.3);
+  transform:translateX(2px);
+}
+.choice-card .choice-option:active{transform:scale(0.97)}
+.choice-card .choice-option.picked{
+  background:rgba(0,122,255,0.12);border-color:var(--accent);
+  font-weight:var(--weight-medium);color:var(--accent);
+  transform:translateX(4px);
+}
+.choice-card .choice-option.dimmed{opacity:0.25;pointer-events:none;transform:none}
+.choice-card .choice-free-hint{
+  text-align:center;font-size:var(--text-xs);color:var(--text-secondary);
+  margin-top:4px;font-weight:var(--weight-semibold);
+  font-style:italic;opacity:0.8;
+}
+
+/* ============ Toast Notifications ============ */
+/* CG Toast */
+.cg-toast{
+  position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+  background:var(--bg-glass-strong);
+  backdrop-filter:blur(30px) saturate(200%);
+  -webkit-backdrop-filter:blur(30px) saturate(200%);
+  border:var(--glass-border);border-radius:var(--radius-xl);
+  padding:22px 30px;z-index:100;
+  box-shadow:0 20px 60px rgba(0,0,0,0.15),var(--glass-glow);
+  animation:cgIn .5s var(--ease-bounce);
+  text-align:center;
+}
+.cg-toast::before{
+  content:"";position:absolute;inset:-2px;border-radius:inherit;
+  background:linear-gradient(135deg,rgba(255,255,255,0.4),rgba(255,255,255,0));
+  z-index:-1;pointer-events:none;
+}
+.cg-toast .cg-icon{font-size:36px;margin-bottom:8px}
+.cg-toast .cg-title{font-size:var(--text-base);font-weight:var(--weight-semibold);color:var(--text-primary)}
+.cg-toast .cg-sub{font-size:var(--text-sm);color:var(--text-secondary);margin-top:4px}
+.cg-toast.leaving{animation:cgOut .3s ease-in forwards}
+@keyframes cgIn{from{opacity:0;transform:translate(-50%,-50%) scale(0.8);filter:blur(4px)}to{opacity:1;transform:translate(-50%,-50%) scale(1);filter:blur(0)}}
+@keyframes cgOut{from{opacity:1;transform:translate(-50%,-50%) scale(1);filter:blur(0)}to{opacity:0;transform:translate(-50%,-50%) scale(0.88);filter:blur(4px)}}
+
+/* Affection Toast */
+.aff-toast{
+  position:fixed;top:calc(var(--header-h) + 14px);left:50%;transform:translateX(-50%);
+  background:var(--bg-glass-strong);
+  backdrop-filter:blur(20px);
+  -webkit-backdrop-filter:blur(20px);
+  border:var(--glass-border);border-radius:var(--radius-sm);
+  padding:7px 16px;font-size:var(--text-sm);font-weight:var(--weight-medium);
+  z-index:99;box-shadow:var(--glass-shadow),var(--glass-glow);
+  animation:affToastIn 2.2s ease-out forwards;
+  white-space:nowrap;
+}
+@keyframes affToastIn{
+  0%{opacity:0;transform:translateX(-50%) translateY(-10px)}
+  12%{opacity:1;transform:translateX(-50%) translateY(0)}
+  80%{opacity:1;transform:translateX(-50%) translateY(0)}
+  100%{opacity:0;transform:translateX(-50%) translateY(-8px)}
+}
+
+/* Connection banner */
+.conn-banner{
+  position:fixed;top:var(--header-h);left:0;right:0;z-index:40;
+  padding:8px 16px;text-align:center;
+  font-size:var(--text-xs);font-weight:var(--weight-medium);
+  animation:bannerSlide .3s var(--ease-spring);
+}
+.conn-banner.error{background:rgba(255,59,48,0.92);color:#fff}
+.conn-banner.success{background:rgba(52,199,89,0.92);color:#fff}
+@keyframes bannerSlide{from{transform:translateY(-100%)}to{transform:translateY(0)}}
+
+/* Tunnel URL Bar */
+.tunnel-bar{
+  display:flex;align-items:center;gap:8px;
+  padding:6px 12px;margin:2px 12px 0;
+  background:rgba(0,122,255,0.06);
+  border-radius:10px;font-size:12px;overflow:hidden;
+}
+.tunnel-label{flex-shrink:0;font-size:13px}
+.tunnel-link{
+  flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--accent);text-decoration:none;user-select:all;
+}
+.tunnel-copy{
+  flex-shrink:0;padding:3px 10px;border-radius:6px;
+  border:1px solid var(--accent);background:transparent;
+  color:var(--accent);font-size:11px;cursor:pointer;
+  transition:all .2s;
+}
+.tunnel-btn{
+  flex-shrink:0;padding:2px 8px;border-radius:6px;
+  border:1px solid var(--accent);background:transparent;
+  color:var(--accent);font-size:14px;cursor:pointer;
+  transition:all .2s;line-height:1;
+}
+.tunnel-btn:hover{background:rgba(0,122,255,0.08)}
+.tunnel-copy:hover{background:rgba(0,122,255,0.08)}
+.tunnel-copy.copied{background:rgba(52,199,89,0.15);border-color:#34C759;color:#248A3D}
+.qr-popup{
+  position:fixed;inset:0;z-index:200;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(0,0,0,0.35);
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+}
+.qr-card{
+  background:white;border-radius:var(--radius-lg);padding:24px;
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+  box-shadow:0 12px 40px rgba(0,0,0,0.15);
+}
+.qr-img{width:200px;height:200px;border-radius:var(--radius-sm)}
+.qr-hint{font-size:var(--text-sm);color:var(--text-secondary)}
+.qr-close{
+  padding:6px 24px;border-radius:var(--radius-sm);border:none;
+  background:var(--accent);color:white;font-size:var(--text-sm);
+  cursor:pointer;
+}
+
+/* ============ Typing dots ============ */
+.typing-dots{
+  display:flex;align-items:center;gap:4px;padding:11px 15px;
+  background:var(--bubble-ai);border-radius:var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-xs);
+  width:fit-content;animation:bubbleIn .2s var(--ease-spring);
+  box-shadow:0 1px 2px rgba(0,0,0,0.04);
+}
+.typing-dots span{
+  width:7px;height:7px;border-radius:50%;background:#C0C0C8;
+  animation:dotBounce .6s ease infinite alternate;
+}
+.typing-dots span:nth-child(2){animation-delay:.15s}
+.typing-dots span:nth-child(3){animation-delay:.3s}
+
+/* ============ Input Area ============ */
+.input-area{
+  min-height:var(--input-h);
+  background:var(--bg-glass);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  border-top:var(--glass-border);
+  box-shadow:0 -1px 8px rgba(0,0,0,0.03),var(--glass-highlight);
+  padding:8px 16px;display:flex;align-items:flex-end;gap:10px;z-index:5;
+}
+.input-area .input-wrap{
+  flex:1;background:rgba(0,0,0,0.04);border-radius:var(--radius-xl);
+  padding:8px 16px;border:0.5px solid transparent;
+  transition:all .25s var(--ease-spring);display:flex;align-items:flex-end;
+}
+.input-area .input-wrap:focus-within{
+  background:rgba(255,255,255,0.92);
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--accent-glow);
+}
+.input-area textarea{
+  flex:1;border:none;outline:none;background:transparent;
+  font-size:var(--text-base);font-family:inherit;resize:none;
+  max-height:120px;line-height:1.4;padding:0;
+  color:var(--text-primary);
+}
+.input-area textarea::placeholder{color:var(--text-tertiary)}
+.input-area .send-btn{
+  width:36px;height:36px;border-radius:50%;border:none;
+  background:var(--accent);color:#fff;font-size:16px;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;
+  transition:all .2s var(--ease-spring);flex-shrink:0;
+  box-shadow:0 2px 8px rgba(0,122,255,0.3);
+}
+.input-area .send-btn:hover{transform:scale(1.1) rotate(-4deg);box-shadow:0 4px 12px rgba(0,122,255,0.4)}
+.input-area .send-btn:active{transform:scale(0.92);box-shadow:0 1px 4px rgba(0,122,255,0.2)}
+.input-area .send-btn:disabled{
+  background:var(--text-tertiary);box-shadow:none;
+  cursor:default;transform:none;
+}
+
+/* ============ Debug Panel ============ */
+.debug-panel{
+  width:0;overflow:hidden;
+  background:var(--bg-glass-strong);
+  backdrop-filter:var(--glass-blur);
+  -webkit-backdrop-filter:var(--glass-blur);
+  border-left:var(--glass-border);
+  box-shadow:var(--glass-shadow),var(--glass-highlight);
+  transition:width .3s var(--ease-smooth);
+  display:flex;flex-direction:column;z-index:5;
+}
+.debug-panel.open{width:var(--debug-w);min-width:var(--debug-w)}
+.debug-inner{
+  width:var(--debug-w);min-width:var(--debug-w);
+  padding:18px;display:flex;flex-direction:column;gap:14px;
+  overflow-y:auto;height:100vh;
+}
+.debug-inner h3{
+  font-size:var(--text-xs);text-transform:uppercase;
+  letter-spacing:1.5px;color:var(--text-secondary);
+  font-weight:var(--weight-semibold);
+}
+.debug-stats{display:flex;gap:8px}
+.debug-stat{
+  flex:1;background:rgba(0,0,0,0.03);border-radius:var(--radius-sm);
+  padding:12px 10px;text-align:center;
+  border:var(--glass-border);
+}
+.debug-stat .val{font-size:var(--text-xl);font-weight:var(--weight-semibold);font-variant-numeric:tabular-nums}
+.debug-stat .lbl{font-size:var(--text-xs);color:var(--text-secondary);margin-top:3px}
+.debug-log{
+  flex:1;background:rgba(0,0,0,0.03);border-radius:var(--radius-sm);
+  padding:10px;font-size:11px;font-family:"SF Mono","Cascadia Code","Consolas",monospace;
+  overflow-y:auto;line-height:1.55;max-height:300px;
+  white-space:pre-wrap;word-break:break-all;
+  border:var(--glass-border);
+}
+.debug-log .l{opacity:0.75;display:flex;gap:6px}
+.debug-log .l .ts{color:var(--text-tertiary);flex-shrink:0}
+.debug-log .l.ai .txt{color:var(--accent)}
+.debug-log .l.cg .txt{color:var(--warning)}
+.debug-log .l.error .txt{color:var(--danger)}
+
+/* ============ Empty State ============ */
+.empty-state{
+  flex:1;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:14px;position:relative;overflow:hidden;
+}
+.empty-state .bg-orb{
+  position:absolute;width:200px;height:200px;border-radius:50%;
+  filter:blur(60px);opacity:0.15;
+  animation:orbFloat 8s ease-in-out infinite;
+}
+.empty-state .bg-orb:nth-child(1){
+  background:var(--accent);top:25%;left:-10%;
+  animation-delay:0s;
+}
+.empty-state .bg-orb:nth-child(2){
+  background:var(--pink);bottom:20%;right:-5%;
+  animation-delay:-4s;
+}
+@keyframes orbFloat{
+  0%,100%{transform:translate(0,0)}
+  33%{transform:translate(30px,-20px)}
+  66%{transform:translate(-20px,15px)}
+}
+
+.empty-state .empty-avatar{
+  width:70px;height:70px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:36px;flex-shrink:0;
+  border:2px solid var(--accent);
+  box-shadow:0 0 0 6px var(--accent-glow),var(--glass-shadow);
+  position:relative;z-index:1;
+}
+.empty-state .empty-text{
+  font-size:var(--text-lg);font-weight:var(--weight-semibold);
+  color:var(--text-primary);position:relative;z-index:1;
+}
+.empty-state .empty-sub{
+  font-size:var(--text-sm);color:var(--text-secondary);
+  position:relative;z-index:1;
+}
+
+/* ============ Keyframes ============ */
+@keyframes bubbleIn{
+  from{opacity:0;transform:translateY(8px) scale(0.96)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+@keyframes narFade{
+  from{opacity:0;transform:translateY(10px)}
+  to{opacity:0.85;transform:translateY(0)}
+}
+@keyframes cardIn{
+  from{opacity:0;transform:scale(0.94) translateY(6px)}
+  to{opacity:1;transform:scale(1) translateY(0)}
+}
+@keyframes dotBounce{
+  from{transform:translateY(0);opacity:0.35}
+  to{transform:translateY(-4px);opacity:0.95}
+}
+
+/* Debug backdrop (mobile) */
+.debug-backdrop{display:none}
+@media(max-width:600px){
+  .debug-backdrop{
+    display:block;position:fixed;inset:0;
+    background:rgba(0,0,0,0.25);z-index:49;
+    animation:fadeIn .3s ease;
+    backdrop-filter:blur(2px);
+  }
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+}
+
+/* ============ Responsive: Tablet ============ */
+@media(max-width:900px){
+  :root{--sidebar-w:64px;--debug-w:280px}
+  .sidebar{width:64px;min-width:64px}
+  .persona-avatar{width:42px;height:42px;font-size:20px}
+  .bubble{max-width:82%}
+  .debug-panel.open{width:280px;min-width:280px}
+  .debug-inner{width:280px;min-width:280px}
+  .choice-card{max-width:320px}
+}
+
+/* ============ Responsive: Mobile ============ */
+@media(max-width:600px){
+  :root{
+    --header-h:48px;--input-h:56px;
+    --radius-lg:16px;--radius-xl:20px;
+  }
+
+  #app{flex-direction:column}
+
+  /* Sidebar → horizontal scroll */
+  .sidebar{
+    width:100%;min-width:unset;height:50px;
+    flex-direction:row;align-items:center;
+    padding:0 6px;gap:1px;
+    border-right:none;border-bottom:var(--glass-border);
+    overflow-x:auto;overflow-y:hidden;
+    scrollbar-width:none;-ms-overflow-style:none;
+    flex-shrink:0;background:var(--bg-glass);
+  }
+  .sidebar::-webkit-scrollbar{display:none}
+  .sidebar-divider{display:none}
+  .persona-avatar{
+    width:36px;height:36px;min-width:36px;
+    font-size:17px;flex-shrink:0;border-width:1.5px;
+  }
+  .persona-avatar .name{display:none}
+  .sidebar-btn{
+    width:32px;height:32px;min-width:32px;
+    border-radius:var(--radius-sm);font-size:16px;flex-shrink:0;
+  }
+  .sidebar-btn .btn-label{display:none}
+
+  .chat-area{flex:1;min-height:0}
+  .chat-header{
+    padding:0 12px;gap:6px;
+    padding-top:var(--safe-top);
+  }
+  .chat-header .persona-title{font-size:var(--text-base)}
+  .affection-bar .track{width:64px}
+  .affection-bar{font-size:var(--text-xs);gap:3px}
+  .affection-bar .val{min-width:24px}
+
+  .message-list{padding:10px 10px;gap:6px}
+  .bubble{max-width:88%;font-size:15px;padding:9px 13px;line-height:1.44}
+  .narration{padding:4px 20px;font-size:var(--text-sm);opacity:0.8}
+
+  .choice-card{max-width:100%;margin:4px 0;padding:10px;border-radius:var(--radius-md);gap:5px}
+  .choice-card .choice-option{
+    padding:13px 14px;font-size:14px;min-height:44px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .choice-card .choice-hint{font-size:var(--text-xs)}
+
+  .input-area{
+    padding:6px 10px calc(6px + var(--safe-bottom));gap:8px;
+    border-radius:var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .input-area .input-wrap{padding:7px 14px;border-radius:20px}
+  .input-area textarea{font-size:var(--text-base)}
+  .input-area .send-btn{width:34px;height:34px}
+
+  .debug-panel{
+    position:fixed;top:0;right:0;bottom:0;
+    width:100%;max-width:100%;z-index:50;
+    transform:translateX(100%);
+    transition:transform .3s var(--ease-smooth);
+    border-left:none;border-radius:0;
+  }
+  .debug-panel.open{transform:translateX(0);width:100%;min-width:100%}
+  .debug-inner{width:100%;min-width:100%;height:100vh;padding:20px 16px}
+  .debug-log{max-height:40vh}
+
+  .cg-toast{width:90%;max-width:300px;padding:18px 24px;border-radius:var(--radius-lg)}
+  .cg-toast .cg-icon{font-size:28px}
+  .cg-toast .cg-title{font-size:15px}
+  .aff-toast{top:56px;font-size:var(--text-xs);padding:6px 14px}
+
+  .empty-state .empty-avatar{width:60px;height:60px;font-size:30px}
+  .empty-state .empty-text{font-size:var(--text-base)}
+  .empty-state .bg-orb{width:140px;height:140px}
+
+  .cmd-menu{right:4px;top:calc(var(--header-h) - 4px)}
+  .conn-banner{top:var(--header-h)}
+}
+
+/* Small phones */
+@media(max-width:380px){
+  .sidebar{height:44px;padding:0 4px}
+  .persona-avatar{width:32px;height:32px;min-width:32px;font-size:15px}
+  .persona-avatar.active{box-shadow:0 0 0 2px var(--accent-glow)}
+  @keyframes activePulse{
+    0%,100%{box-shadow:0 0 0 2px var(--accent-glow)}
+    50%{box-shadow:0 0 0 5px rgba(0,122,255,0.04)}
+  }
+  .sidebar-btn{width:28px;height:28px;min-width:28px;font-size:14px}
+  .bubble{max-width:92%;font-size:14px;padding:8px 11px}
+  .chat-header{padding:0 8px}
+  .chat-header .persona-title{font-size:14px}
+  .message-list{padding:8px 6px;gap:4px}
+  .choice-card .choice-option{padding:11px 12px;font-size:13px;min-height:40px}
+  .narration{padding:4px 14px}
+  .modal-body{padding:22px 16px 18px}
+  .modal-title{font-size:20px}
+  .modal-grid{gap:8px}
+  .modal-info-card{padding:14px 10px}
+  .modal-info-card .info-icon{font-size:18px}
+  .modal-info-card .info-title{font-size:13px}
+  .modal-start-btn{font-size:15px;padding:12px}
+}
+
+/* ============ Modal ============ */
+.modal-overlay{
+  position:fixed;inset:0;z-index:1000;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(0,0,0,0.35);
+  backdrop-filter:blur(12px) saturate(140%);
+  -webkit-backdrop-filter:blur(12px) saturate(140%);
+  animation:overlayIn .3s ease-out;
+  padding:20px;padding-top:var(--safe-top);padding-bottom:var(--safe-bottom);
+}
+@keyframes overlayIn{from{opacity:0}to{opacity:1}}
+
+.modal-card{
+  background:rgba(255,255,255,0.82);
+  backdrop-filter:blur(32px) saturate(200%);
+  -webkit-backdrop-filter:blur(32px) saturate(200%);
+  border-radius:var(--radius-xl);
+  box-shadow:
+    0 0 0 .5px rgba(255,255,255,0.5),
+    0 2px 16px rgba(0,0,0,0.06),
+    0 8px 40px rgba(0,0,0,0.12),
+    0 24px 64px rgba(0,0,0,0.08);
+  width:100%;max-width:400px;max-height:85vh;
+  overflow-y:auto;overflow-x:hidden;
+  animation:cardIn .45s cubic-bezier(0.22,0.61,0.36,1);
+  position:relative;
+}
+@keyframes cardIn{from{opacity:0;transform:scale(0.92) translateY(16px)}to{opacity:1;transform:scale(1) translateY(0)}}
+
+.modal-close{
+  position:absolute;top:14px;right:14px;
+  width:28px;height:28px;border-radius:50%;
+  border:none;background:rgba(0,0,0,0.06);
+  font-size:16px;line-height:28px;text-align:center;
+  color:var(--text-secondary);cursor:pointer;
+  transition:all .2s;
+  -webkit-tap-highlight-color:transparent;
+}
+.modal-close:hover{background:rgba(0,0,0,0.1);color:var(--text-primary)}
+.modal-close:active{transform:scale(0.9)}
+
+.modal-body{padding:28px 24px 24px}
+
+.modal-title{
+  font-size:24px;font-weight:var(--weight-semibold);
+  letter-spacing:-0.02em;text-align:center;
+  margin-bottom:4px;color:var(--text-primary);
+}
+.modal-subtitle{
+  font-size:var(--text-sm);color:var(--text-tertiary);
+  text-align:center;margin-bottom:24px;
+}
+
+.modal-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:10px;
+  margin-bottom:24px;
+}
+.modal-info-card{
+  background:rgba(0,0,0,0.03);
+  border:1px solid rgba(0,0,0,0.06);
+  border-radius:var(--radius-md);
+  padding:16px 14px;cursor:pointer;
+  transition:all .25s cubic-bezier(0.22,0.61,0.36,1);
+  -webkit-tap-highlight-color:transparent;
+}
+.modal-info-card:hover{background:rgba(0,0,0,0.05);transform:translateY(-1px)}
+.modal-info-card:active{transform:scale(0.96)}
+.modal-info-card .info-icon{font-size:22px;margin-bottom:6px}
+.modal-info-card .info-title{
+  font-size:14px;font-weight:var(--weight-semibold);
+  color:var(--text-primary);margin-bottom:2px;
+}
+.modal-info-card .info-desc{
+  font-size:11px;color:var(--text-tertiary);line-height:1.4;
+}
+
+.modal-start-btn{
+  display:block;width:100%;padding:14px;
+  background:var(--accent);color:#fff;
+  border:none;border-radius:var(--radius-md);
+  font-size:16px;font-weight:var(--weight-semibold);
+  letter-spacing:-0.01em;cursor:pointer;
+  transition:all .25s cubic-bezier(0.22,0.61,0.36,1);
+  box-shadow:0 2px 12px var(--accent-glow);
+  -webkit-tap-highlight-color:transparent;
+}
+.modal-start-btn:hover{transform:translateY(-1px);box-shadow:0 4px 20px var(--accent-glow)}
+.modal-start-btn:active{transform:scale(0.97)}
+
+/* Help detail view */
+.modal-back-btn{
+  display:inline-flex;align-items:center;gap:4px;
+  background:none;border:none;font-size:var(--text-sm);
+  color:var(--accent);cursor:pointer;padding:4px 0;
+  margin-bottom:16px;
+  -webkit-tap-highlight-color:transparent;
+}
+.modal-help-text{
+  font-size:15px;line-height:1.8;color:var(--text-primary);
+  white-space:pre-line;
+}
+.modal-help-text strong{font-weight:var(--weight-semibold)}
+
+/* ============ User Profile Modal ============ */
+.profile-label{font-size:var(--text-sm);font-weight:var(--weight-medium);color:var(--text-secondary);margin-bottom:6px;display:block}
+.profile-input{
+  flex:1;padding:8px 12px;border-radius:var(--radius-xs);
+  border:0.5px solid rgba(0,0,0,0.12);background:rgba(0,0,0,0.03);
+  font-size:var(--text-sm);outline:none;transition:border .2s;
+}
+.profile-input:focus{border-color:var(--accent)}
+.profile-save-btn{
+  padding:8px 16px;border-radius:var(--radius-xs);border:none;
+  background:var(--accent);color:white;font-size:var(--text-sm);cursor:pointer;
+  transition:all .2s;
+}
+.profile-save-btn:hover{opacity:0.85}
+.profile-save-btn:active{transform:scale(0.96)}
+.profile-memory-box{
+  padding:10px 12px;border-radius:var(--radius-xs);font-size:var(--text-sm);
+  background:rgba(0,0,0,0.03);border:0.5px solid rgba(0,0,0,0.08);
+  color:var(--text-secondary);min-height:48px;white-space:pre-line;
+}
+.profile-danger-btn{
+  padding:8px 16px;border-radius:var(--radius-xs);border:0.5px solid var(--danger);
+  background:transparent;color:var(--danger);font-size:var(--text-sm);cursor:pointer;
+  transition:all .2s;align-self:flex-start;
+}
+.profile-danger-btn:hover{background:rgba(255,59,48,0.06)}
+.profile-danger-btn:active{transform:scale(0.96)}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="user-avatar-btn" @click="openUserProfile" title="用户设置">
+      <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="24" cy="24" r="24" fill="#E0E0E8"/>
+        <circle cx="24" cy="18" r="8" fill="#B0B0B8"/>
+        <ellipse cx="24" cy="44" rx="18" ry="13" fill="#B0B0B8"/>
+      </svg>
+    </div>
+  </nav>
+
+  <!-- Main Chat -->
+  <div class="chat-area">
+    <!-- Header -->
+    <header class="chat-header" style="position:relative">
+      <div class="persona-title">{{currentPersonaName}}</div>
+      <div v-if="storyActive && affection!==null" class="affection-bar">
+        <span class="val">{{affection}}/100</span>
+        <div class="track">
+          <div class="fill" :class="{threshold:affCrossedThreshold}"
+               :style="{width:(affection||0)+'%'}"></div>
+        </div>
+        <span class="stage-name" :style="{color:affStageColor}">{{affectionStage}}</span>
+      </div>
+      <div class="conn-dot" :class="{disconnected:!connected,reconnecting:reconnecting}"
+           :title="connected?'已连接':'断开'"></div>
+      <button class="cmd-btn" @click="cmdMenuOpen=!cmdMenuOpen">⋯</button>
+      <!-- Command menu -->
+      <div v-if="cmdMenuOpen" class="cmd-menu" @click.stop>
+        <button class="menu-item" @click="sendCommand('当前人设')">📋 当前人设</button>
+        <button class="menu-item" @click="sendCommand('清空记忆')">🗑️ 清空记忆</button>
+        <button class="menu-item" @click="sendCommand('聊天回顾')">💭 聊天回顾</button>
+        <template v-if="storyActive">
+          <div class="menu-divider"></div>
+          <button class="menu-item" @click="sendCommand('好感度')">❤️ 好感度</button>
+          <button class="menu-item" @click="sendCommand('剧情回想')">📖 剧情回想</button>
+          <button class="menu-item" @click="sendCommand('重开剧情')">🔄 重开剧情</button>
+          <button class="menu-item" @click="sendCommand('好感播报')">{{affNotifyEnabled?'🔔':'🔕'}} 好感播报</button>
+        </template>
+        <template v-if="gameActive">
+          <div class="menu-divider"></div>
+          <button class="menu-item" @click="sendCommand('退出游戏')">🚪 退出游戏</button>
+        </template>
+      </div>
+    </header>
+
+    <!-- Connection Banner -->
+    <div v-if="connBanner" class="conn-banner" :class="connBanner.type">{{connBanner.text}}</div>
+
+    <!-- Tunnel URL Bar -->
+    <div v-if="tunnelUrl" class="tunnel-bar">
+      <span class="tunnel-label">📱 外网</span>
+      <span class="tunnel-link">{{tunnelUrl}}</span>
+      <button class="tunnel-btn" @click="showQr" title="二维码">📷</button>
+      <button class="tunnel-copy" @click="copyTunnelUrl" :class="{copied:tunnelCopied}">{{tunnelCopied?'已复制':'复制'}}</button>
+      <div v-if="qrOpen" class="qr-popup" @click.self="qrOpen=false">
+        <div class="qr-card">
+          <img :src="qrSrc" alt="QR" class="qr-img" />
+          <div class="qr-hint">扫描二维码在手机上打开</div>
+          <button class="qr-close" @click="qrOpen=false">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Messages -->
+    <div class="message-list" ref="msgList" v-if="messages.length>0">
+      <template v-for="(m,i) in messages" :key="i">
+        <div v-if="m.type==='narration'" class="narration">{{m.text}}</div>
+        <div v-else-if="m.type==='ai'" class="msg-row ai">
+          <div class="bubble ai">{{m.text}}</div>
+        </div>
+        <div v-else-if="m.type==='user'" class="msg-row user">
+          <div class="bubble user" :class="{sending:m.sending}">{{m.text}}</div>
+        </div>
+        <div v-else-if="m.type==='choices'" class="choice-card" :class="{leaving:m.leaving}">
+          <div class="choice-hint">—— 做出你的选择 ——</div>
+          <div v-for="(c,j) in m.options" :key="j"
+               class="choice-option" :class="{picked:m.picked===j,dimmed:m.picked!==null&&m.picked!==j}"
+               @click="pickChoice(i,j)">
+            {{c}}
+          </div>
+          <div class="choice-free-hint">你也可以自由输入回答，不必局限于选项</div>
+        </div>
+        <div v-else-if="m.type==='typing'" class="msg-row ai">
+          <div class="typing-dots"><span></span><span></span><span></span></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Empty State -->
+    <div v-else class="empty-state">
+      <div class="bg-orb"></div>
+      <div class="bg-orb"></div>
+      <div class="empty-avatar" :style="{background:currentPersonaGradient}">{{currentPersonaEmoji}}</div>
+      <div class="empty-text">{{currentPersonaName}} 已就绪</div>
+      <div class="empty-sub">在下方输入消息开始对话</div>
+    </div>
+
+    <!-- Input -->
+    <div class="input-area">
+      <div class="input-wrap">
+        <textarea ref="inputEl" v-model="inputText" rows="1"
+          placeholder="说点什么..."
+          @keydown.enter.exact.prevent="sendMessage"
+          @keydown.enter.shift="newline"
+          @input="autoResize"></textarea>
+      </div>
+      <button class="send-btn" :disabled="!inputText.trim()" @click="sendMessage">↑</button>
+    </div>
+  </div>
+
+  <!-- Debug Panel -->
+  <aside class="debug-panel" :class="{open:debugOpen}">
+    <div class="debug-inner">
+      <h3>📊 会话统计</h3>
+      <div class="debug-stats">
+        <div class="debug-stat"><div class="val">{{stats.apiCalls}}</div><div class="lbl">API 调用</div></div>
+        <div class="debug-stat"><div class="val">{{stats.tokens}}</div><div class="lbl">Tokens</div></div>
+        <div class="debug-stat"><div class="val">{{stats.latency}}</div><div class="lbl">延迟/s</div></div>
+      </div>
+      <h3>📋 实时日志</h3>
+      <div class="debug-log" ref="logEl">
+        <div v-for="(l,i) in logs" :key="i" class="l" :class="l.type">
+          <span class="ts">{{l.ts}}</span><span class="txt">{{l.text}}</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Debug Backdrop -->
+  <div v-if="debugOpen" class="debug-backdrop" @click="debugOpen=false"></div>
+
+  <!-- CG Toast -->
+  <div v-if="cgToast" class="cg-toast" :class="{leaving:cgToast.leaving}">
+    <div class="cg-icon">🖼️</div>
+    <div class="cg-title">CG「{{cgToast.name}}」已解锁</div>
+  </div>
+
+  <!-- Affection Toast -->
+  <div v-if="affToast" class="aff-toast">{{affToast}}</div>
+
+  <!-- Story Modal -->
+  <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
+    <div class="modal-card">
+      <button class="modal-close" @click="closeModal">✕</button>
+      <div class="modal-body">
+        <!-- Welcome View -->
+        <template v-if="modalView==='welcome'">
+          <div class="modal-title">自由之外</div>
+          <div class="modal-subtitle">剧情模式</div>
+          <div class="modal-grid">
+            <div class="modal-info-card" @click="modalView='help';modalTopic='identity'">
+              <div class="info-icon">👤</div>
+              <div class="info-title">身份</div>
+              <div class="info-desc">你和江枫是谁</div>
+            </div>
+            <div class="modal-info-card" @click="modalView='help';modalTopic='mechanics'">
+              <div class="info-icon">⚙️</div>
+              <div class="info-title">机制</div>
+              <div class="info-desc">选择与好感度</div>
+            </div>
+            <div class="modal-info-card" @click="modalView='help';modalTopic='chapters'">
+              <div class="info-icon">📖</div>
+              <div class="info-title">章节</div>
+              <div class="info-desc">存档与进度</div>
+            </div>
+            <div class="modal-info-card" @click="modalView='help';modalTopic='commands'">
+              <div class="info-icon">💬</div>
+              <div class="info-title">指令</div>
+              <div class="info-desc">常用命令</div>
+            </div>
+          </div>
+          <button class="modal-start-btn" @click="startStoryFromModal">开始剧情</button>
+        </template>
+        <!-- Help Detail View -->
+        <template v-if="modalView==='help'">
+          <button class="modal-back-btn" @click="modalView='welcome'">← 返回</button>
+          <div class="modal-title" style="text-align:left;font-size:20px;margin-bottom:12px">{{modalHelpTitle}}</div>
+          <div class="modal-help-text" v-html="modalHelpContent"></div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- User Profile Modal -->
+  <div v-if="userProfileOpen" class="modal-overlay" @click.self="userProfileOpen=false">
+    <div class="modal-card" style="max-width:420px">
+      <button class="modal-close" @click="userProfileOpen=false">✕</button>
+      <div class="modal-body">
+        <div class="modal-title">用户设置</div>
+        <div class="modal-subtitle">管理你的个人内容</div>
+        <div style="display:flex;flex-direction:column;gap:14px;margin-top:8px">
+          <!-- Nickname -->
+          <div class="profile-field">
+            <label class="profile-label">专属称呼</label>
+            <div style="display:flex;gap:8px">
+              <input v-model="profileNickname" class="profile-input" placeholder="让AI这样称呼你" />
+              <button class="profile-save-btn" @click="saveProfileNickname">保存</button>
+            </div>
+          </div>
+          <!-- Memory -->
+          <div class="profile-field">
+            <label class="profile-label">AI 记忆</label>
+            <div class="profile-memory-box">{{profileMemory||'暂无记忆，多聊聊天吧'}}</div>
+          </div>
+          <!-- Clear Memory -->
+          <button class="profile-danger-btn" @click="clearProfileMemory">清空所有记忆</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const {createApp,ref,reactive,computed,nextTick,watch,onMounted,onUnmounted} = Vue
+
+createApp({
+  setup(){
+    const personas = [
+      {name:"转接员",emoji:"💬",desc:"前台助手",gradient:"linear-gradient(135deg,#8E8E93,#C7C7CC)"},
+      {name:"江枫",emoji:"🏍️",desc:"自由野性",gradient:"linear-gradient(135deg,#248A3D,#30D158)"},
+      {name:"哥哥",emoji:"👔",desc:"年上男友",gradient:"linear-gradient(135deg,#0055CC,#0A84FF)"},
+      {name:"夏鸣星",emoji:"⭐",desc:"阳光年下",gradient:"linear-gradient(135deg,#CC7700,#FF9F0A)"},
+      {name:"陆辰",emoji:"🎹",desc:"克制优雅",gradient:"linear-gradient(135deg,#7B2DAE,#BF5AF2)"},
+      {name:"小乖",emoji:"🐾",desc:"粘人听话",gradient:"linear-gradient(135deg,#D91E42,#FF6482)"},
+    ]
+
+    // State
+    const currentPersona = ref(0)
+    const inputText = ref("")
+    const messages = ref([])
+    const debugOpen = ref(false)
+    const storyActive = ref(false)
+    const gameActive = ref(false)
+    const affection = ref(null)
+    const affectionStage = ref("")
+    const affCrossedThreshold = ref(false)
+    const cgToast = ref(null)
+    const affToast = ref(null)
+    const connected = ref(false)
+    const reconnecting = ref(false)
+    const connBanner = ref(null)
+    const cmdMenuOpen = ref(false)
+    const affNotifyEnabled = ref(true)
+    const showModal = ref(false)
+    const modalView = ref("welcome")  // "welcome" | "help"
+    const modalTopic = ref("")        // "identity" | "mechanics" | "chapters" | "commands"
+    const userProfileOpen = ref(false)
+    const profileNickname = ref("")
+    const profileMemory = ref("")
+    const tunnelUrl = ref("")
+    const tunnelCopied = ref(false)
+    const qrOpen = ref(false)
+    const qrSrc = computed(()=>tunnelUrl.value?"https://api.qrserver.com/v1/create-qr-code/?size=200x200&data="+encodeURIComponent(tunnelUrl.value):"")
+    const msgList = ref(null)
+    const logEl = ref(null)
+    const inputEl = ref(null)
+    const logs = reactive([])
+    const stats = reactive({apiCalls:0,tokens:0,latency:"-"})
+
+    let socket = null
+    let cgTimer = null
+    let thresholdTimer = null
+    let bannerTimer = null
+
+    const currentPersonaName = computed(()=>personas[currentPersona.value].name)
+    const currentPersonaEmoji = computed(()=>personas[currentPersona.value].emoji)
+    const currentPersonaGradient = computed(()=>personas[currentPersona.value].gradient)
+
+    const affStageColor = computed(()=>{
+      if(!affection.value) return "var(--text-secondary)"
+      if(affection.value<40) return "#8E8E93"
+      if(affection.value<70) return "#FF9500"
+      return "#FF375F"
+    })
+
+    const modalHelpTitle = computed(()=>{
+      const map={identity:"身份介绍",mechanics:"剧情机制",chapters:"章节进度",commands:"常用指令"}
+      return map[modalTopic.value]||""
+    })
+    const modalHelpContent = computed(()=>{
+      const content={
+        identity:`<strong>—— 你是谁 ——</strong><br>独居城市的上班族，加班到深夜是常态。日子按部就班地过，偶尔也会想——会不会有一天，有什么不一样的事发生。<br><br><strong>—— 他是谁 ——</strong><br>江枫。长江的江，枫叶的枫。<br>骑一辆旧摩托，话不多，每句都刚好到点上。看起来散漫又张扬，像谁都管不住的风——但他会把热可可推到你那边，会在你生病时打来电话，会在你生日那天早上等在楼下。<br>别人觉得他难接近，但他对你是例外。<br>他不说喜欢，他做。`,
+        mechanics:`<strong>—— 选择系统 ——</strong><br>对话中出现 A/B/C/D 选项时，回复一个字母做出选择。每个决定都会影响江枫对你的态度。<br><br><strong>—— 好感度 ——</strong><br>0-100，分五个阶段：<br>冷淡(0-20) → 戒备(21-40) → 在意(41-60) → 挂念(61-80) → 认定(81-100)<br>好感度影响对话亲密度和最终结局。<br><br><strong>—— 多结局 ——</strong><br>终章根据好感度判定三种不同结局：<br>🌫️ 雾散 (Bad) · 🏠 归处 (Normal) · 💫 余生 (True)`,
+        chapters:`<strong>—— 剧情进度 ——</strong><br>共十章，每章完成自动存档，退出重进不丢进度。<br><br>发送「<strong>剧情回想</strong>」可重温已完成的章节。<br>发送「<strong>好感度</strong>」查看当前状态和结局路线。`,
+        commands:`<strong>—— 常用指令 ——</strong><br><br>📊 好感度 — 查看数值和阶段<br>📖 剧情回想 — 重温已完成章节<br>🚪 退出剧情 — 回到日常，自动存档<br>🔄 重开剧情 — 清除进度重来<br>🔔 好感播报 — 开关好感变化提示<br>📋 玩法 — 查看欢迎菜单`
+      }
+      return content[modalTopic.value]||""
+    })
+
+    function ts(){return new Date().toTimeString().slice(0,8)}
+
+    // ============ Socket.io ============
+    onMounted(()=>{
+      socket = io({transports:["polling"]})
+
+      socket.on("connect",()=>{
+        connected.value=true;reconnecting.value=false
+        showBanner("success","已连接")
+      })
+      socket.on("disconnect",()=>{
+        connected.value=false
+        showBanner("error","连接断开，正在重连...")
+      })
+      socket.on("connect_error",()=>{
+        connected.value=false;reconnecting.value=true
+      })
+      socket.on("reconnecting",()=>{reconnecting.value=true})
+      socket.on("reconnect",()=>{connected.value=true;reconnecting.value=false})
+
+      socket.on("chat:typing",()=>{
+        messages.value.push({type:"typing"})
+        scrollDown()
+      })
+      socket.on("chat:response",(data)=>{
+        const ti = messages.value.findLastIndex(m=>m.type==="typing")
+        if(ti>=0) messages.value.splice(ti,1)
+
+        // Mark last user message confirmed
+        const lastUser = messages.value.findLastIndex(m=>m.type==="user"&&m.sending)
+        if(lastUser>=0) messages.value[lastUser].sending=false
+
+        // 逐句渲染：根据文字长度计算延迟，模拟QQ阅读节奏
+        const segs = data.segments || []
+        if(data.text && segs.length===0) segs.push({type:"ai",text:data.text})
+
+        // 单段短消息（系统提示等）缩短延迟
+        const isBrief = segs.length===1 && segs[0].type==="narration" && (segs[0].text||"").length<30
+        let cumDelay = isBrief ? 150 : 400
+
+        for(let i=0;i<segs.length;i++){
+          const seg = segs[i]
+          const textLen = (seg.text||"").length
+          const segDelay = isBrief ? Math.min(400 + textLen * 20, 2000) : Math.min(800 + textLen * 80, 6000)
+          const isLast = i === segs.length - 1
+
+          setTimeout(() => {
+            if(seg.type==="narration") messages.value.push({type:"narration",text:seg.text})
+            else if(seg.type==="ai") messages.value.push({type:"ai",text:seg.text})
+            else if(seg.type==="choices") messages.value.push({type:"choices",options:seg.options,picked:null})
+            scrollDown()
+
+            if(isLast){
+              if(data.stats){
+                stats.apiCalls+=1
+                stats.tokens=data.stats.tokens||stats.tokens
+                stats.latency=data.stats.latency||"-"
+              }
+            }
+          }, cumDelay)
+
+          cumDelay += segDelay + (isLast && !isBrief ? 1200 : 0)
+        }
+
+        // 状态变量立即更新（不等逐句动画）
+        if(data.storyState){
+          const oldAff=affection.value
+          affection.value=data.storyState.affection
+          affectionStage.value=data.storyState.stage
+          storyActive.value=data.storyState.active
+          if(oldAff!==null&&affection.value!==null){
+            checkThreshold(oldAff,affection.value)
+          }
+        }
+        if(data.gameActive!==undefined) gameActive.value=data.gameActive
+        if(data.affNotify!==undefined) affNotifyEnabled.value=data.affNotify
+        if(data.modal){
+          showModal.value=true
+          modalView.value="welcome"
+          if(data.modal.type==="story-help"){
+            modalTopic.value=data.modal.topic||"identity"
+            modalView.value="help"
+          }
+        }
+      })
+      socket.on("chat:cg",(data)=>{showCgToast(data.name)})
+      socket.on("chat:affection",(data)=>{
+        showAffToast(data)
+        const oldAff=affection.value
+        affection.value=data.current
+        affectionStage.value=data.stage
+        if(oldAff!==null) checkThreshold(oldAff,affection.value)
+      })
+      socket.on("chat:state",(data)=>{
+        currentPersona.value=data.persona||0
+        affection.value=data.affection||null
+        affectionStage.value=data.stage||""
+        storyActive.value=data.storyActive||false
+      })
+      socket.on("chat:log",(data)=>{
+        logs.push({type:data.type,text:data.text,ts:ts()})
+        if(logs.length>100) logs.shift()
+        nextTick(()=>{if(logEl.value)logEl.value.scrollTop=logEl.value.scrollHeight})
+      })
+
+      socket.on("chat:user-profile",(data)=>{
+        profileNickname.value=data.nickname||""
+        profileMemory.value=data.memory||""
+      })
+
+      // 获取外网地址
+      fetchTunnelUrl()
+      setInterval(fetchTunnelUrl, 30000)
+    })
+
+    // ============ Persona ============
+    function switchPersona(idx){
+      if(idx===0){
+        // 人设1免密码
+        currentPersona.value=idx
+        socket.emit("chat:switch",{persona:idx})
+        addLog("system","切换至人设1（转接员）")
+        return
+      }
+      // 人设2-6需要6位数字密码
+      const pwd=prompt("请输入人设"+(idx+1)+"（"+personas[idx].name+"）的6位数字密码")
+      if(!pwd) return
+      currentPersona.value=idx
+      socket.emit("chat:switch",{persona:idx,password:pwd})
+      addLog("system","切换至人设"+(idx+1)+"（"+personas[idx].name+"）")
+    }
+
+    // ============ Messages ============
+    async function sendMessage(){
+      const text=inputText.value.trim()
+      if(!text) return
+      messages.value.push({type:"user",text,sending:true})
+      inputText.value=""
+      nextTick(()=>{if(inputEl.value)inputEl.value.style.height="auto"})
+      scrollDown()
+      cmdMenuOpen.value=false
+      socket.emit("chat:message",{message:text})
+    }
+
+    function newline(e){
+      inputText.value+="\n"
+      nextTick(()=>autoResize())
+    }
+
+    function sendCommand(cmd){
+      cmdMenuOpen.value=false
+      inputText.value=cmd
+      sendMessage()
+    }
+
+    function pickChoice(msgIdx,optIdx){
+      const m=messages.value[msgIdx]
+      if(!m||m.picked!==null) return
+      m.picked=optIdx
+      // 选中项显示为用户对话气泡
+      const choiceText=m.options[optIdx].replace(/^[A-D][.。、]\s*/,"")
+      messages.value.push({type:"user",text:choiceText})
+      scrollDown()
+      const letter=String.fromCharCode(65+optIdx)
+      socket.emit("chat:choice",{choice:letter})
+      setTimeout(()=>{m.leaving=true},400)
+      setTimeout(()=>{
+        const idx=messages.value.findIndex(mm=>mm===m)
+        if(idx>=0) messages.value.splice(idx,1)
+      },700)
+    }
+
+    // ============ User Profile ============
+    function openUserProfile(){
+      userProfileOpen.value=true
+      socket.emit("chat:user-profile")
+    }
+    function saveProfileNickname(){
+      socket.emit("chat:user-profile-update",{nickname:profileNickname.value.trim()})
+    }
+    function clearProfileMemory(){
+      inputText.value="清空记忆"
+      sendMessage()
+      profileMemory.value=""
+    }
+
+    // ============ Story / Games ============
+    function toggleStory(){
+      if(storyActive.value){
+        socket.emit("chat:story-exit")
+        storyActive.value=false
+        affection.value=null
+        addLog("system","退出剧情模式")
+      }else{
+        socket.emit("chat:story-enter")
+        addLog("system","进入剧情模式")
+      }
+    }
+
+    function showGameMenu(){
+      inputText.value="玩游戏"
+      sendMessage()
+    }
+
+    // ============ Modal ============
+    function closeModal(){
+      showModal.value=false
+      modalView.value="welcome"
+    }
+    function startStoryFromModal(){
+      closeModal()
+      inputText.value="开始"
+      sendMessage()
+    }
+
+    // ============ Tunnel URL ============
+    async function fetchTunnelUrl(){
+      try{
+        const res=await fetch("/tunnel-url")
+        const data=await res.json()
+        if(data.url) tunnelUrl.value=data.url
+      }catch(e){}
+    }
+    function copyTunnelUrl(){
+      if(!tunnelUrl.value) return
+      navigator.clipboard.writeText(tunnelUrl.value).then(()=>{
+        tunnelCopied.value=true
+        setTimeout(()=>{tunnelCopied.value=false},2000)
+      }).catch(()=>{})
+    }
+    function showQr(){
+      qrOpen.value=true
+    }
+    function showCgToast(name){
+      if(cgTimer) clearTimeout(cgTimer)
+      cgToast.value={name,leaving:false}
+      cgTimer=setTimeout(()=>{
+        if(cgToast.value) cgToast.value.leaving=true
+        cgTimer=setTimeout(()=>{cgToast.value=null},300)
+      },2600)
+    }
+
+    function showAffToast(data){
+      affToast.value="好感度"+(data.delta>0?"+":"")+data.delta+"（当前"+data.current+"）"
+      setTimeout(()=>{affToast.value=null},2400)
+    }
+
+    function showBanner(type,text){
+      connBanner.value={type,text}
+      if(bannerTimer) clearTimeout(bannerTimer)
+      if(type==="success") bannerTimer=setTimeout(()=>{connBanner.value=null},2000)
+    }
+
+    function checkThreshold(oldAff,newAff){
+      const thresholds=[20,40,60,80]
+      const crossed=thresholds.some(t=>(oldAff<t&&newAff>=t)||(oldAff>=t&&newAff<t))
+      if(crossed){
+        affCrossedThreshold.value=true
+        if(thresholdTimer) clearTimeout(thresholdTimer)
+        thresholdTimer=setTimeout(()=>{affCrossedThreshold.value=false},1500)
+      }
+    }
+
+    // ============ Helpers ============
+    function scrollDown(){
+      nextTick(()=>{
+        if(msgList.value) msgList.value.scrollTop=msgList.value.scrollHeight
+      })
+    }
+
+    function autoResize(){
+      const el=inputEl.value
+      if(!el) return
+      el.style.height="auto"
+      el.style.height=Math.min(el.scrollHeight,120)+"px"
+    }
+
+    function addLog(type,text){
+      logs.push({type,text,ts:ts()})
+      if(logs.length>100) logs.shift()
+    }
+
+    // ============ Close menu on outside click ============
+    if(typeof window!=="undefined"){
+      window.addEventListener("click",()=>{cmdMenuOpen.value=false})
+    }
+
+    return{
+      personas,currentPersona,currentPersonaName,currentPersonaEmoji,currentPersonaGradient,
+      inputText,messages,
+      debugOpen,storyActive,gameActive,affection,affectionStage,
+      affCrossedThreshold,affStageColor,
+      cgToast,affToast,connected,reconnecting,connBanner,
+      cmdMenuOpen,affNotifyEnabled,
+      showModal,modalView,modalTopic,modalHelpTitle,modalHelpContent,
+      userProfileOpen,profileNickname,profileMemory,
+      openUserProfile,saveProfileNickname,clearProfileMemory,
+      tunnelUrl,tunnelCopied,qrOpen,qrSrc,showQr,copyTunnelUrl,
+      msgList,logEl,inputEl,logs,stats,
+      switchPersona,sendMessage,newline,sendCommand,
+      pickChoice,toggleStory,showGameMenu,
+      closeModal,startStoryFromModal,
+      autoResize,
+    }
+  }
+}).mount("#app")
+</script>
+</body>
+</html>
